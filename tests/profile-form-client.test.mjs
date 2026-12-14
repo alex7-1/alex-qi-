@@ -248,6 +248,16 @@ test('page lifecycle can drop in-memory data while keeping the recoverable recei
   assert.equal(h.store.values.size, 1);
 });
 
+test('leaving while sending records the in-flight receipt, stops the next business and drops retry values', async () => {
+  let finish; const h = setup(() => new Promise(resolve => { finish = resolve; }));
+  const c = await h.session(); const sending = c.submit([plan(), plan('gas')]);
+  c.forgetValues(); finish(reply());
+  const result = await sending;
+  assert.deepEqual(result.items.map(i => i.status), ['accepted', 'pending']);
+  assert.equal(result.canRetry, false); assert.equal(h.calls.length, 1);
+  await rejects(c.retry(), 'needs_review');
+});
+
 test('cached acceptance survives a temporary status outage without sending anything again', async () => {
   const h = setup(call => call.endpoint === 'status' ? reply('pending', 503) : reply());
   const c = await h.session(); await c.submit([plan()]); assert.equal((await c.recover()).complete, true);

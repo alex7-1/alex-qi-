@@ -170,8 +170,8 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
         reuse: original.reuse, values: original.values });
       item.status = result.status;
       write(receipt);
-      if (item.status === 'accepted') memory.items = memory.items.filter(i => i.service !== item.service);
-      if (item.status !== 'accepted') break;
+      if (item.status === 'accepted' && memory) memory.items = memory.items.filter(i => i.service !== item.service);
+      if (!memory || item.status !== 'accepted') break;
     }
     if (receipt.items.every(i => i.status === 'accepted') || receipt.items.some(i => !['accepted', 'pending'].includes(i.status))) memory = null;
     return view(receipt);
