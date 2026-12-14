@@ -1,4 +1,4 @@
-// D-270 candidate transport. Not loaded by the public form until UI acceptance.
+// D-270 transport for the linked customer form. Candidate; deployment is separate.
 // Personal values live only in this session's closure; storage holds receipts.
 const API = 'https://jidingding.cn/forms/profile/';
 const SERVICES = ['strom', 'gas', 'network'];
@@ -151,6 +151,12 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
           if (raw.length > 8192) fail('unavailable');
           const data = JSON.parse(raw);
           if (response.status === 409) return { status: data?.status === 'needs_review' ? 'needs_review' : 'changed' };
+          if (endpoint === 'context') {
+            if (data?.ok !== true || !Array.isArray(data.services) ||
+                data.services.some(s => !SERVICES.includes(s)) || new Set(data.services).size !== data.services.length ||
+                typeof data.requiresBusiness !== 'boolean') fail('unavailable');
+            return { context: { services: [...data.services], requiresBusiness: data.requiresBusiness } };
+          }
           if (endpoint === 'preview') return { fields: maskedPreview(data, body.service) };
           if (data?.ok !== true || !['accepted', ...(endpoint === 'status' ? ['pending', 'unknown'] : [])].includes(data.status)) fail('unavailable');
           return { status: data.status };
@@ -180,6 +186,11 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
   // Bad receipts are not silently discarded or treated as a new form.
   read();
   return Object.freeze({
+    async context() {
+      const result = await post('context', { formRef });
+      if (!result.context) fail('unavailable');
+      return result.context;
+    },
     async preview(service) {
       checkService(service);
       const result = await post('preview', { formRef, service });
@@ -220,6 +231,8 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
               !(item.status === 'accepted' && result.status === 'pending')) item.status = result.status;
           write(receipt);
         }
+        if (receipt.items.every(i => i.status === 'accepted') ||
+            receipt.items.some(i => !['accepted', 'pending'].includes(i.status))) memory = null;
         return view(receipt);
       });
     },

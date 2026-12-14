@@ -2,6 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F1422">
 <meta name="description" content="小Q德国万事通合同信息表：填好提交，资料直接发给 Alex 出合同。">
@@ -10,6 +11,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script>
+  // Linked forms never fall back to the old direct-mail submission path.
+  if (new URLSearchParams(location.search).has('k')) document.documentElement.dataset.profile = '1';
   try {
     document.documentElement.dataset.theme = localStorage.getItem('aq-dark') !== '0' ? 'dark' : 'light';
   } catch (error) {
@@ -17,6 +20,8 @@
   }
 </script>
 <style>
+[data-profile="1"] #legacyForm { display: none !important; }
+html:not([data-profile="1"]) #profileForm { display: none !important; }
 :root {
   --page: #f5f6f9;
   --surface: #ffffff;
@@ -841,7 +846,7 @@ select.form-input option {
 </style>
 </head>
 <body>
-<main class="page">
+<main class="page" id="legacyForm">
   <header class="topbar">
     <span class="topbar-brand">小Q德国万事通</span>
     <button class="theme-btn" id="themeBtn" type="button" aria-label="切换深色和浅色">
@@ -1156,6 +1161,13 @@ select.form-input option {
 
   <div class="error-tip" id="errorTip" role="alert"></div>
 </main>
+
+<main class="page" id="profileForm" aria-busy="true">
+  <div class="content"><section class="panel"><h1>合同资料</h1><p role="status" id="profileLoading">正在读取</p></section></div>
+  <noscript><p>请开启脚本</p></noscript>
+</main>
+<link rel="stylesheet" href="profile-form-ui.css">
+<script type="module" src="profile-form-ui.mjs"></script>
 
 <script>
 let currentType = 'energy';
@@ -1612,6 +1624,7 @@ function showSubmissionResult(title, text, success) {
 }
 
 async function submitForm() {
+  if (document.documentElement.dataset.profile === '1') return;
   if (isSubmitting || !validate()) return;
 
   const text = buildSummaryText();

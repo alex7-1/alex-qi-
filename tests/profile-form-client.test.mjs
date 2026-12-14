@@ -9,6 +9,19 @@ const plan = (service = 'strom') => ({ service, reuse: { firstName: REV },
   values: { consent: true, lastName: 'SYNTHETIC', meterNumber: 'TEST123', supplyScenario: 'move_in', moveInDate: '01.01.2027' } });
 const reply = (status = 'accepted', code = 200) => new Response(JSON.stringify({ ok: true, status }), { status: code });
 const rejects = (promise, code) => assert.rejects(promise, e => e instanceof ProfileClientError && e.code === code);
+
+test('context accepts only known business flags and strips everything else', async () => {
+  const h = setup(() => new Response(JSON.stringify({ ok: true, services: ['strom', 'gas'], requiresBusiness: false,
+    privateExtra: 'must_not_surface' })));
+  assert.deepEqual(await (await h.session()).context(), { services: ['strom', 'gas'], requiresBusiness: false });
+  assert.deepEqual(h.calls[0].body, { formRef: REF }); assert.equal(h.store.values.size, 0);
+});
+test('invalid context never defaults to electricity or exposes response', async () => {
+  for (const services of [['mobile'], ['gas', 'gas'], 'gas']) {
+    const h = setup(() => new Response(JSON.stringify({ ok: true, services, requiresBusiness: false })));
+    await rejects((await h.session()).context(), 'unavailable');
+  }
+});
 function storage() {
   const values = new Map();
   return { values, getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
