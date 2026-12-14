@@ -4,13 +4,16 @@ export const LABELS = { strom: '电费', gas: '燃气', network: '宽带' };
 export const COMMON = ['lastName', 'firstName', 'gender', 'dateOfBirth', 'phone', 'email',
   'street', 'houseNumber', 'postalCode', 'city', 'iban'];
 export const ENERGY = ['meterNumber', 'maloId', 'previousSupplier', 'previousCustomerNumber'];
+export const COMPANY = ['legalForm', 'industry', 'taxNumber', 'vatId'];
 export const LABEL = { lastName: '姓氏', firstName: '名字', gender: '称谓', dateOfBirth: '出生日期',
   phone: '手机号', email: '邮箱', street: '街道', houseNumber: '街道号', postalCode: '邮编', city: '城市',
   iban: '银行账户', meterNumber: '表号', maloId: '用能点号', previousSupplier: '原供应商',
-  previousCustomerNumber: '原客户号', moveInDate: '入住日期', supplyScenario: '办理方式' };
+  previousCustomerNumber: '原客户号', moveInDate: '入住日期', supplyScenario: '办理方式',
+  legalForm: '公司类型', industry: '行业', taxNumber: '税号', vatId: '增值税号' };
 export const MAX = { lastName: 100, firstName: 100, gender: 10, dateOfBirth: 10, phone: 60,
   email: 200, street: 200, houseNumber: 40, postalCode: 5, city: 120, iban: 40,
-  meterNumber: 120, maloId: 11, previousSupplier: 120, previousCustomerNumber: 80, moveInDate: 10 };
+  meterNumber: 120, maloId: 11, previousSupplier: 120, previousCustomerNumber: 80, moveInDate: 10,
+  legalForm: 100, industry: 200, taxNumber: 100, vatId: 100 };
 
 export function validDate(value) {
   const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
@@ -19,9 +22,10 @@ export function validDate(value) {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
-export function buildPlan({ services, previews, common, energy, moveInDate, consent }) {
+export function buildPlan({ services, previews, common, energy, moveInDate, consent, business = false, companyFields = {} }) {
   const errors = {};
-  if (!Array.isArray(services) || !services.length || services.some(s => !SERVICES.includes(s)) ||
+  const allowedServices = business ? ['strom', 'gas'] : SERVICES;
+  if (!Array.isArray(services) || !services.length || services.some(s => !allowedServices.includes(s)) ||
       new Set(services).size !== services.length) return { errors: { services: '请选择业务' }, plan: null };
   if (!consent) errors.consent = '请确认用途';
   const plan = services.map(service => {
@@ -48,6 +52,10 @@ export function buildPlan({ services, previews, common, energy, moveInDate, cons
       values[name] = value;
     }
     for (const name of COMMON) field(name, common, name !== 'iban' || service === 'network', name);
+    if (business) {
+      for (const name of COMPANY) field(name, companyFields, ['legalForm', 'industry'].includes(name), name);
+      if (!['taxNumber', 'vatId'].some(name => reuse[name] || values[name])) errors.taxNumber = '两种税号填一项';
+    }
     if (service !== 'network') {
       const own = energy[service] || {}, scenario = own.supplyScenario;
       if (!['switch', 'movein'].includes(scenario)) errors[service + '.supplyScenario'] = '请选择';

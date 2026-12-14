@@ -1,5 +1,5 @@
-import { createProfileSession } from './profile-form-client.mjs';
-import { SERVICES, LABELS, COMMON, ENERGY, LABEL, MAX, buildPlan } from './profile-form-fields.mjs';
+import { createProfileSession, normalizeCompany } from './profile-form-client.mjs';
+import { SERVICES, LABELS, COMMON, ENERGY, COMPANY, LABEL, MAX, buildPlan } from './profile-form-fields.mjs';
 
 // No HTML from the server, raw profile values, field storage or legacy fallback.
 const root = document.getElementById('profileForm');
@@ -31,7 +31,7 @@ function formatDate(input) {
 async function start() {
   const params = new URLSearchParams(location.search);
   if (params.getAll('k').length !== 1) return stop('请重开原链接');
-  const session = await createProfileSession({ formRef: params.get('k') });
+  let session = await createProfileSession({ formRef: params.get('k') });
   const frame = el('div', '', 'content');
   const heading = panel('合同资料');
   heading.prepend(el('p', '小Q德国万事通', 'profile-badge'));
@@ -62,24 +62,54 @@ async function start() {
   let formFields;
   frame.append(statusBox, actions);
   const old = session.snapshot();
-  if (old.hasSubmission) {
+  if (old.hasSubmission && params.get('business') !== '1') {
     renderReceipt(old); root.setAttribute('aria-busy', 'false');
     await work(() => session.recover());
     return;
   }
   const context = await session.context();
-  if (context.requiresBusiness) return stop('商业资料请联系小Q');
-  const previews = Object.fromEntries(await Promise.all(SERVICES.map(async service => [service, await session.preview(service)])));
+  const business = context.requiresBusiness || params.get('business') === '1';
+  const services = business ? ['strom', 'gas'] : SERVICES;
+  let companyName;
+  if (business) {
+    const gate = panel('公司资料'), form = el('form'), label = el('label', '公司全名', 'form-label');
+    const input = el('input', '', 'form-input'), error = el('div', '', 'profile-field-error');
+    input.id = 'pf-company'; input.autocomplete = 'off'; input.maxLength = 160; label.htmlFor = input.id;
+    const open = el('button', '查看资料', 'submit-btn'); open.type = 'submit';
+    form.append(label, input, error, open); gate.append(form); frame.insertBefore(gate, statusBox);
+    actions.hidden = true; root.setAttribute('aria-busy', 'false');
+    window.addEventListener('pagehide', () => { input.value = ''; });
+    window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+    companyName = await new Promise(resolve => form.addEventListener('submit', event => {
+      event.preventDefault();
+      try { const name = normalizeCompany(input.value); open.disabled = true; input.value = ''; gate.remove(); resolve(name); }
+      catch { error.textContent = '请填完整公司名'; input.focus(); }
+    }));
+    session = await createProfileSession({ formRef: params.get('k'), company: companyName });
+    const saved = session.snapshot();
+    if (saved.hasSubmission) {
+      actions.hidden = false; renderReceipt(saved);
+      await work(() => session.recover());
+      return;
+    }
+    heading.append(el('p', companyName));
+  } else {
+    heading.append(button('公司办理', () => {
+      const url = new URL(location.href); url.searchParams.set('business', '1'); location.replace(url);
+    }));
+  }
+  const previews = Object.fromEntries(await Promise.all(services.map(async service => [service, await session.preview(service)])));
   if (departed) return;
   const editors = new Map(), choices = new Map(), scenarios = new Map(), parts = new Map();
   const form = el('form'); form.noValidate = true; form.autocomplete = 'off';
   form.addEventListener('submit', event => { event.preventDefault(); submit(); });
   formFields = el('fieldset'); form.append(formFields);
   const businessPanel = panel('这次办什么'), options = el('div', '', 'profile-options');
-  for (const service of SERVICES) {
+  for (const service of services) {
     const label = el('label', '', 'profile-choice'), input = el('input');
     input.type = 'checkbox'; input.value = service; input.id = 'pf-service-' + service;
-    input.checked = context.services.includes(service); choices.set(service, input);
+    // Private-card defaults do not identify a company's intended energy.
+    input.checked = !business && context.services.includes(service); choices.set(service, input);
     input.addEventListener('change', updateSelection); label.append(input, el('span', LABELS[service])); options.append(label);
   }
   businessPanel.append(options); formFields.append(businessPanel);
@@ -110,14 +140,24 @@ async function start() {
     const item = { input, error, wrap, read: () => ({ keep, value: input.value }), clear: () => { input.value = ''; } };
     editors.set(key, item); return item;
   }
-  const commonPanel = panel('共用资料');
+  if (business) {
+    const companyPanel = panel('公司资料');
+    for (const name of COMPANY) {
+      const entries = services.map(s => previews[s][name]), first = entries[0];
+      const usable = entries.every(e => e.present && !e.needsReview && e.revision && e.display === first.display);
+      editor(companyPanel, name, name, usable ? first : { needsReview: entries.some(e => e.needsReview) });
+    }
+    formFields.append(companyPanel);
+  }
+  const commonPanel = panel(business ? '联系和地址' : '共用资料');
   const nameRow = el('div', '', 'grid-2'); commonPanel.append(nameRow);
   for (const name of COMMON) {
-    const entries = SERVICES.map(s => previews[s][name]), first = entries[0];
+    const entries = services.map(s => previews[s][name]), first = entries[0];
     // All business-bound markers must be available before offering a common keep.
     const usable = entries.every(e => e.present && !e.needsReview && e.revision && e.display === first.display);
     editor(['lastName', 'firstName'].includes(name) ? nameRow : commonPanel, name, name,
-      usable ? first : { needsReview: entries.some(e => e.needsReview) });
+      usable ? first : { needsReview: entries.some(e => e.needsReview) },
+      business && ['lastName', 'firstName'].includes(name) ? '联系人' + LABEL[name] : LABEL[name]);
   }
   formFields.append(commonPanel);
   for (const service of ['strom', 'gas']) {
@@ -138,6 +178,7 @@ async function start() {
   const consentPanel = panel('资料用途'), privacy = el('details', '', 'profile-privacy');
   privacy.append(el('summary', '查看说明'), el('p', '共用资料及银行账户长期保存在小Q，用于你办理业务时复用。电和气的资料分开。表上已存资料只显示打码值；提交资料不代表合同已办好。'),
     el('p', 'IBAN 是银行扣款账户号，填写用于合同扣款。办宽带需要填写，电和气可以先不填。MaLo 是旧电费或燃气账单上的11位用能点号，没有可先不填。'));
+  if (business) privacy.append(el('p', '公司类型按登记资料填写，例如 GmbH（有限责任公司）；不清楚时请核对登记文件。税号和增值税号至少填写一项。联系人的姓名、生日和联系方式，以及公司使用地址、扣款账户，只用于这家公司。'));
   const consentLabel = el('label', '', 'check-row'), consent = el('input'); consent.type = 'checkbox'; consent.id = 'pf-consent';
   consentLabel.append(consent, el('span', '同意保存并复用资料（含银行账户），用于合同办理。'));
   const consentError = el('div', '', 'profile-field-error');
@@ -154,7 +195,7 @@ async function start() {
   window.addEventListener('pagehide', onLeave);
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 
-  function selected() { return SERVICES.filter(s => choices.get(s).checked); }
+  function selected() { return services.filter(s => choices.get(s).checked); }
   function updateSelection() {
     const chosen = selected();
     for (const service of ['strom', 'gas']) {
@@ -167,9 +208,10 @@ async function start() {
   }
   async function submit() {
     if (busy || frozen || departed || !formFields) return;
-    const data = { services: selected(), previews, common: {}, energy: {}, consent: consent.checked,
+    const data = { services: selected(), previews, common: {}, energy: {}, companyFields: {}, business, consent: consent.checked,
       moveInDate: editors.get('moveInDate').input.value.trim() };
     for (const name of COMMON) data.common[name] = editors.get(name).read();
+    if (business) for (const name of COMPANY) data.companyFields[name] = editors.get(name).read();
     for (const service of ['strom', 'gas']) {
       data.energy[service] = { supplyScenario: scenarios.get(service).value };
       for (const name of ENERGY) data.energy[service][name] = editors.get(service + '.' + name).read();

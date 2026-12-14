@@ -5,14 +5,22 @@ const SERVICES = ['strom', 'gas', 'network'];
 const COMMON = ['firstName', 'lastName', 'gender', 'dateOfBirth', 'phone', 'email',
   'iban', 'street', 'houseNumber', 'postalCode', 'city'];
 const ENERGY = ['meterNumber', 'maloId', 'previousSupplier', 'previousCustomerNumber'];
+const COMPANY = ['legalForm', 'taxNumber', 'vatId', 'industry'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const REVISION = /^[0-9a-f]{24}$/;
 const STATES = ['pending', 'accepted', 'unknown', 'needs_review', 'changed', 'expired', 'invalid'];
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => object(value) && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
 const fail = code => { throw new ProfileClientError(code); };
-const fieldsFor = service => [...COMMON, ...(service === 'network' ? [] : ENERGY)];
-const checkService = service => { if (!SERVICES.includes(service)) fail('invalid'); };
+const fieldsFor = (service, business = false) => [...COMMON, ...(business ? COMPANY : []), ...(service === 'network' ? [] : ENERGY)];
+const checkService = (service, business = false) => { if (!(business ? ['strom', 'gas'] : SERVICES).includes(service)) fail('invalid'); };
+
+export function normalizeCompany(value) {
+  if (typeof value !== 'string') fail('invalid');
+  const name = value.replace(/\s+/g, ' ').trim();
+  if (!name || [...name].length > 80 || /[\x00-\x1f\x7f*•●]/.test(name)) fail('invalid');
+  return name;
+}
 
 export class ProfileClientError extends Error {
   constructor(code) {
@@ -23,10 +31,10 @@ export class ProfileClientError extends Error {
 }
 
 // Do not echo response bodies, transport errors, form references or field values.
-function maskedPreview(data, service) {
+function maskedPreview(data, service, business) {
   if (!object(data) || data.ok !== true || data.service !== service || !object(data.fields)) fail('unavailable');
   const result = {};
-  for (const field of fieldsFor(service)) {
+  for (const field of fieldsFor(service, business)) {
     const entry = data.fields[field];
     if (!object(entry) || typeof entry.present !== 'boolean' || typeof entry.needsReview !== 'boolean') fail('unavailable');
     const clean = { present: entry.present, needsReview: entry.needsReview, display: '' };
@@ -47,16 +55,16 @@ function maskedPreview(data, service) {
   return result;
 }
 
-function cleanPlan(plan) {
+function cleanPlan(plan, business) {
   if (!Array.isArray(plan) || plan.length < 1 || plan.length > 3) fail('invalid');
   const seen = new Set();
   return plan.map(item => {
     if (!exact(item, ['service', 'reuse', 'values'])) fail('invalid');
     const { service, reuse, values } = item;
-    checkService(service);
+    checkService(service, business);
     if (seen.has(service) || !object(reuse) || !object(values) || values.consent !== true) fail('invalid');
     seen.add(service);
-    const fields = fieldsFor(service);
+    const fields = fieldsFor(service, business);
     const allowed = [...fields, 'consent', ...(service === 'network' ? [] : ['supplyScenario', 'moveInDate'])];
     if (Object.entries(values).some(([key, value]) => !allowed.includes(key) ||
         (key !== 'consent' && typeof value !== 'string')) ||
@@ -92,19 +100,28 @@ function parseReceipt(raw) {
  */
 export async function createProfileSession({ formRef, fetchImpl = globalThis.fetch,
   storage = globalThis.localStorage, locks = globalThis.navigator?.locks,
-  cryptoImpl = globalThis.crypto, timeoutMs = 12000 } = {}) {
+  cryptoImpl = globalThis.crypto, timeoutMs = 12000, company } = {}) {
+  const business = company !== undefined;
+  const companyName = business ? normalizeCompany(company) : undefined;
   if (typeof formRef !== 'string' || !/^[A-Za-z0-9_-]{10,40}$/.test(formRef)) fail('invalid');
   if (!storage || !locks?.request || !cryptoImpl?.subtle || !cryptoImpl?.randomUUID ||
       typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000) fail('unsupported');
   // The form reference has high entropy. Its hash scopes metadata without storing
   // the bearer reference itself. No field values or field hashes are persisted.
   const digest = await cryptoImpl.subtle.digest('SHA-256', new TextEncoder().encode(formRef));
-  const key = 'xiaoq-profile:v1:' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  // One company attempt per sent link. The company name (or its hash) is never
+  // stored. Reopening requires typing it again, then checking the original IDs.
+  const key = (business ? 'xiaoq-profile-business:v1:' : 'xiaoq-profile:v1:') + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
   let memory = null;
   let busy = false;
+  const confirmed = new Set();
 
   function read() {
-    try { return parseReceipt(storage.getItem(key)); } catch { fail('storage'); }
+    try {
+      const receipt = parseReceipt(storage.getItem(key));
+      if (business && receipt?.items.some(i => i.service === 'network')) fail('storage');
+      return receipt;
+    } catch { fail('storage'); }
   }
   function write(receipt) {
     const raw = JSON.stringify(receipt);
@@ -114,8 +131,9 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
     } catch { memory = null; fail('storage'); }
   }
   function view(receipt) {
-    return { hasSubmission: !!receipt, complete: !!receipt && receipt.items.every(i => i.status === 'accepted'),
-      items: (receipt?.items || []).map(i => ({ service: i.service, status: i.status })),
+    const visibleStatus = i => business && i.status === 'accepted' && !confirmed.has(i.requestId) ? 'pending' : i.status;
+    return { hasSubmission: !!receipt, complete: !!receipt && receipt.items.every(i => visibleStatus(i) === 'accepted'),
+      items: (receipt?.items || []).map(i => ({ service: i.service, status: visibleStatus(i) })),
       canRetry: !!memory && memory.batchId === receipt?.batchId && receipt.items.some(i => i.status === 'pending') &&
         receipt.items.every(i => ['accepted', 'pending'].includes(i.status)) };
   }
@@ -139,9 +157,10 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
       // Abort alone does not bound a fetch implementation that ignores its signal.
       return await Promise.race([
         (async () => {
-          const response = await fetchImpl(API + endpoint, { method: 'POST', mode: 'cors',
+          const commercial = business && endpoint !== 'context';
+          const response = await fetchImpl(API + (commercial ? 'business/' : '') + endpoint, { method: 'POST', mode: 'cors',
             credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
-            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal });
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(commercial ? { ...body, company: companyName } : body), signal: controller.signal });
           if (response.redirected) fail('unavailable');
           // Never return upstream error text, including HTML or reflected values.
           if (response.status === 410) return { status: 'expired' };
@@ -157,7 +176,7 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
                 typeof data.requiresBusiness !== 'boolean') fail('unavailable');
             return { context: { services: [...data.services], requiresBusiness: data.requiresBusiness } };
           }
-          if (endpoint === 'preview') return { fields: maskedPreview(data, body.service) };
+          if (endpoint === 'preview') return { fields: maskedPreview(data, body.service, business) };
           if (data?.ok !== true || !['accepted', ...(endpoint === 'status' ? ['pending', 'unknown'] : [])].includes(data.status)) fail('unavailable');
           return { status: data.status };
         })(),
@@ -175,6 +194,7 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
       const result = await post('submit', { formRef, service: item.service, requestId: item.requestId,
         reuse: original.reuse, values: original.values });
       item.status = result.status;
+      if (result.status === 'accepted') confirmed.add(item.requestId);
       write(receipt);
       if (item.status === 'accepted' && memory) memory.items = memory.items.filter(i => i.service !== item.service);
       if (!memory || item.status !== 'accepted') break;
@@ -192,16 +212,16 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
       return result.context;
     },
     async preview(service) {
-      checkService(service);
+      checkService(service, business);
       const result = await post('preview', { formRef, service });
       if (!result.fields) fail('unavailable');
       return result.fields;
     },
     snapshot() { return view(read()); },
     async submit(plan) {
-      const items = cleanPlan(plan);
+      const items = cleanPlan(plan, business);
       // Validate per-request size before recording an attempt or calling a server.
-      if (items.some(i => new TextEncoder().encode(JSON.stringify({ ...i, formRef, requestId: '0'.repeat(36) })).length > 16384)) fail('invalid');
+      if (items.some(i => new TextEncoder().encode(JSON.stringify({ ...i, formRef, ...(business ? { company: companyName } : {}), requestId: '0'.repeat(36) })).length > 16384)) fail('invalid');
       return exclusive(async () => {
         if (read()) fail('existing_submission');
         const receipt = { version: 1, batchId: cryptoImpl.randomUUID(), items: items.map(i =>
@@ -225,6 +245,8 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
         // Re-read every status, including cached success. No submission occurs.
         for (const item of receipt.items) {
           const result = await post('status', { formRef, service: item.service, requestId: item.requestId });
+          if (result.status === 'accepted') confirmed.add(item.requestId);
+          else confirmed.delete(item.requestId);
           // A confirmed receipt never becomes "not received" after a later outage.
           // A conflict/review is sticky; a status lookup cannot approve new edits.
           if (!['needs_review', 'changed', 'expired', 'invalid'].includes(item.status) &&
