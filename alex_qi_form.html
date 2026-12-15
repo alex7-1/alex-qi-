@@ -611,6 +611,34 @@ select.form-input option {
   border-top: 1px dashed var(--line);
 }
 
+/* D-270：没专用链接的表，电费、燃气各填各的 */
+#block-services {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.scenario-block + .energy-part,
+.energy-part + .energy-part {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.energy-part[hidden] {
+  display: none;
+}
+
+.part-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.switch-rows + .meter-block {
+  margin-top: 12px;
+}
+
 .check-row {
   display: flex;
   align-items: flex-start;
@@ -1070,6 +1098,18 @@ select.form-input option {
       <h2 id="contract-title">电 / 气合同信息</h2>
       <p class="hint" id="business-contract-hint" style="display:none;">商业电 / 气可以填表号和 MaLo-ID；商业网络不需要这两项。</p>
 
+      <div class="scenario-block" id="block-services">
+        <span class="form-label" id="services-label">办哪样？可以都选</span>
+        <div class="scenario-group" id="services-group" role="group" aria-labelledby="services-label">
+          <button class="type-btn" type="button" data-service="strom" aria-pressed="false" onclick="toggleService(this)">
+            <span class="type-main">电费</span>
+          </button>
+          <button class="type-btn" type="button" data-service="gas" aria-pressed="false" onclick="toggleService(this)">
+            <span class="type-main">燃气</span>
+          </button>
+        </div>
+      </div>
+
       <div class="scenario-block" id="block-scenario">
         <span class="form-label" id="scenario-label">你现在是哪种情况？<span class="opt" id="scenario-opt" hidden>选填</span></span>
         <div class="scenario-group" id="scenario-group" role="group" aria-labelledby="scenario-label">
@@ -1082,19 +1122,22 @@ select.form-input option {
             <span class="type-sub">刚搬进来、还没有自己的电／气合同</span>
           </button>
         </div>
-        <div id="row-switch" style="display:none;">
-          <div class="field">
-            <label class="form-label" for="f-prev-supplier">现在的电／气公司（看旧账单）<span class="opt">选填</span></label>
-            <input class="form-input" id="f-prev-supplier" type="text" placeholder="比如 Stadtwerke、E.ON" autocomplete="off">
-          </div>
-          <div class="field">
-            <label class="form-label" for="f-prev-customer">旧账单上的客户号 Kundennummer<span class="opt">选填</span></label>
-            <input class="form-input" id="f-prev-customer" type="text" placeholder="Kundennummer" autocomplete="off">
-          </div>
-        </div>
         <div class="field" id="row-movein" style="display:none;">
           <label class="form-label" for="f-movein">入住日期</label>
           <input class="form-input" id="f-movein" type="text" placeholder="输入8位数字，如 01122026" inputmode="numeric" maxlength="10" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="energy-part" id="part-strom">
+      <h3 class="part-title" id="part-strom-title" hidden>电费</h3>
+      <div class="switch-rows" id="row-switch" style="display:none;">
+        <div class="field">
+          <label class="form-label" for="f-prev-supplier" id="prev-supplier-label">现在的电／气公司（看旧账单）<span class="opt">选填</span></label>
+          <input class="form-input" id="f-prev-supplier" type="text" placeholder="比如 Stadtwerke、E.ON" autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="form-label" for="f-prev-customer">旧账单上的客户号 Kundennummer<span class="opt">选填</span></label>
+          <input class="form-input" id="f-prev-customer" type="text" placeholder="Kundennummer" autocomplete="off">
         </div>
       </div>
 
@@ -1117,6 +1160,43 @@ select.form-input option {
         <div class="field" id="row-malo">
           <label class="form-label" for="f-malo">MaLo-ID<span class="opt">选填</span></label>
           <input class="form-input" id="f-malo" type="text" placeholder="Marktlokations-ID">
+        </div>
+      </div>
+      </div>
+
+      <div class="energy-part" id="part-gas" hidden>
+        <h3 class="part-title">燃气</h3>
+        <div class="switch-rows" id="row-gas-switch" style="display:none;">
+          <div class="field">
+            <label class="form-label" for="f-gas-prev-supplier">现在的燃气公司（看旧账单）<span class="opt">选填</span></label>
+            <input class="form-input" id="f-gas-prev-supplier" type="text" placeholder="比如 Stadtwerke、E.ON" autocomplete="off">
+          </div>
+          <div class="field">
+            <label class="form-label" for="f-gas-prev-customer">旧账单上的客户号 Kundennummer<span class="opt">选填</span></label>
+            <input class="form-input" id="f-gas-prev-customer" type="text" placeholder="Kundennummer" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="meter-block" id="block-gas-zaehler">
+          <label class="check-row" for="check-gas-zaehler">
+            <input type="checkbox" id="check-gas-zaehler" onchange="toggleSent('gas-zaehler', this)">
+            <span><b>燃气表号 (Zählernummer)</b> 已经发给 Alex，不用再填</span>
+          </label>
+          <div class="field" id="row-gas-zaehler">
+            <label class="form-label" for="f-gas-zaehler">燃气表号<span class="opt">选填</span></label>
+            <input class="form-input" id="f-gas-zaehler" type="text" placeholder="Zählernummer">
+          </div>
+        </div>
+
+        <div class="meter-block" id="block-gas-malo">
+          <label class="check-row" for="check-gas-malo">
+            <input type="checkbox" id="check-gas-malo" onchange="toggleSent('gas-malo', this)">
+            <span><b>Marktlokations-ID</b> 已经发给 Alex，不用再填</span>
+          </label>
+          <div class="field" id="row-gas-malo">
+            <label class="form-label" for="f-gas-malo">MaLo-ID<span class="opt">选填</span></label>
+            <input class="form-input" id="f-gas-malo" type="text" placeholder="Marktlokations-ID">
+          </div>
         </div>
       </div>
     </section>
@@ -1174,6 +1254,8 @@ let currentType = 'energy';
 let businessProduct = 'energy';
 let selectedGender = '';
 let supplyScenario = '';
+// D-270：私人电 / 气要勾办哪样（strom 电费、gas 燃气，可以都勾），各填各的表号、MaLo、原公司。
+let energyServices = [];
 let isSubmitting = false;
 let errorTimer = 0;
 
@@ -1254,8 +1336,20 @@ function updateUi() {
   document.getElementById('business-contract-hint').style.display = isBusiness() ? '' : 'none';
 
   const showMeter = shouldShowMeterFields();
+  const energyChoice = currentType === 'energy';
   document.getElementById('section-contract').hidden = !showMeter;
+  document.getElementById('block-services').style.display = energyChoice ? '' : 'none';
+  document.querySelectorAll('#services-group .type-btn').forEach(button => {
+    const on = energyServices.includes(button.dataset.service);
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-pressed', String(on));
+  });
   document.getElementById('block-scenario').style.display = showMeter ? '' : 'none';
+  document.getElementById('part-strom').hidden = !showMeter || (energyChoice && !energyServices.includes('strom'));
+  document.getElementById('part-strom-title').hidden = !energyChoice;
+  document.getElementById('part-gas').hidden = !(energyChoice && energyServices.includes('gas'));
+  document.getElementById('prev-supplier-label').innerHTML =
+    (energyChoice ? '现在的电费公司（看旧账单）' : '现在的电／气公司（看旧账单）') + '<span class="opt">选填</span>';
   document.getElementById('block-zaehler').style.display = showMeter ? '' : 'none';
   document.getElementById('block-malo').style.display = showMeter ? '' : 'none';
   updateScenarioUi();
@@ -1300,6 +1394,19 @@ function currentScenario() {
   return shouldShowMeterFields() ? supplyScenario : '';
 }
 
+function toggleService(btn) {
+  const service = btn.dataset.service;
+  energyServices = energyServices.includes(service)
+    ? energyServices.filter(item => item !== service)
+    : [...energyServices, service];
+  document.getElementById('services-group').classList.remove('is-invalid');
+  updateUi();
+}
+
+function selectedEnergyServices() {
+  return currentType === 'energy' ? ['strom', 'gas'].filter(service => energyServices.includes(service)) : [];
+}
+
 function selectScenario(btn) {
   supplyScenario = btn.dataset.value;
   document.getElementById('scenario-group').classList.remove('is-invalid');
@@ -1314,6 +1421,7 @@ function updateScenarioUi() {
   });
   document.getElementById('scenario-opt').hidden = scenarioRequired();
   document.getElementById('row-switch').style.display = supplyScenario === 'switch' ? '' : 'none';
+  document.getElementById('row-gas-switch').style.display = supplyScenario === 'switch' ? '' : 'none';
   document.getElementById('row-movein').style.display = supplyScenario === 'movein' ? '' : 'none';
 }
 
@@ -1442,6 +1550,14 @@ function validate() {
   }
 
   if (shouldShowMeterFields()) {
+    if (currentType === 'energy' && !selectedEnergyServices().length) {
+      showError('请选择办电费还是燃气');
+      const group = document.getElementById('services-group');
+      group.classList.add('is-invalid');
+      group.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return false;
+    }
+
     if (scenarioRequired() && !supplyScenario) {
       showError('请选择换供应商还是新入住');
       const group = document.getElementById('scenario-group');
@@ -1490,17 +1606,28 @@ function showError(msg) {
 }
 
 function getTypeLabel() {
-  if (currentType === 'energy') return '电 / 气合同';
+  if (currentType === 'energy') {
+    const services = selectedEnergyServices();
+    if (services.length === 2) return '电费和燃气合同';
+    if (services[0] === 'strom') return '电费合同';
+    if (services[0] === 'gas') return '燃气合同';
+    return '电 / 气合同';
+  }
   if (currentType === 'network') return '网络合同';
   return businessProductLabels[businessProduct];
 }
 
-function appendScenarioLines(lines) {
+// 电费那段的格子没有前缀（f-zaehler），燃气那段是 gas-（f-gas-zaehler）。
+function energyPrefix(service) {
+  return service === 'gas' ? 'gas-' : '';
+}
+
+function appendScenarioLines(lines, prefix = '') {
   const scenario = currentScenario();
   if (scenario === 'switch') {
     lines.push('办理方式：换供应商');
-    lines.push('原供应商：' + (getValue('f-prev-supplier') || '暂无'));
-    lines.push('原供应商客户号：' + (getValue('f-prev-customer') || '暂无'));
+    lines.push('原供应商：' + (getValue('f-' + prefix + 'prev-supplier') || '暂无'));
+    lines.push('原供应商客户号：' + (getValue('f-' + prefix + 'prev-customer') || '暂无'));
   } else if (scenario === 'movein') {
     lines.push('办理方式：新入住');
     lines.push('入住日期：' + getValue('f-movein'));
@@ -1510,14 +1637,25 @@ function appendScenarioLines(lines) {
 function appendMeterLines(lines) {
   if (!shouldShowMeterFields()) return;
 
-  const zaehler = getValue('f-zaehler');
-  const malo = getValue('f-malo');
-  const zaehlerSent = document.getElementById('check-zaehler').checked;
-  const maloSent = document.getElementById('check-malo').checked;
-  const meterLabel = isBusiness() && businessProduct === 'gas' ? '气表号' : isBusiness() ? '表号' : '电表号';
-
+  if (currentType === 'energy') {
+    selectedEnergyServices().forEach(service => {
+      lines.push('─────────────────');
+      lines.push(service === 'gas' ? '【燃气】' : '【电费】');
+      appendPartLines(lines, energyPrefix(service), service === 'gas' ? '燃气表号' : '电表号');
+    });
+    return;
+  }
   lines.push('─────────────────');
-  appendScenarioLines(lines);
+  appendPartLines(lines, '', isBusiness() && businessProduct === 'gas' ? '气表号' : '表号');
+}
+
+function appendPartLines(lines, prefix, meterLabel) {
+  const zaehler = getValue('f-' + prefix + 'zaehler');
+  const malo = getValue('f-' + prefix + 'malo');
+  const zaehlerSent = document.getElementById('check-' + prefix + 'zaehler').checked;
+  const maloSent = document.getElementById('check-' + prefix + 'malo').checked;
+
+  appendScenarioLines(lines, prefix);
   if (zaehlerSent) {
     lines.push(meterLabel + '：（已单独发送给 Alex）');
   } else if (zaehler) {
@@ -1577,7 +1715,36 @@ function buildSummaryText() {
   return lines.join('\n');
 }
 
+// D-270：一段电费或燃气的表号、MaLo、原公司（勾了“已经发给 Alex”的不带号）。
+function energyPart(service) {
+  const prefix = energyPrefix(service);
+  const scenario = currentScenario();
+  const meterNumberSent = document.getElementById('check-' + prefix + 'zaehler').checked;
+  const maloIdSent = document.getElementById('check-' + prefix + 'malo').checked;
+  return {
+    meterNumber: meterNumberSent ? '' : getValue('f-' + prefix + 'zaehler'),
+    meterNumberSent,
+    maloId: maloIdSent ? '' : getValue('f-' + prefix + 'malo'),
+    maloIdSent,
+    previousSupplier: scenario === 'switch' ? getValue('f-' + prefix + 'prev-supplier') : '',
+    previousCustomerNumber: scenario === 'switch' ? getValue('f-' + prefix + 'prev-customer') : ''
+  };
+}
+
 function buildSubmissionPayload() {
+  const payload = buildBasePayload();
+  if (currentType !== 'energy') return payload;
+  // 私人电 / 气：服务器按勾的每一样各存一份、各发一封邮件。只勾一样时平铺的格子也照填，
+  // 这样服务器还没更新时照旧收得到（勾两样必须等服务器先上线，见上线说明）。
+  const services = selectedEnergyServices();
+  const parts = Object.fromEntries(services.map(service => [service, energyPart(service)]));
+  const flat = services.length === 1 ? parts[services[0]] : {
+    meterNumber: '', meterNumberSent: false, maloId: '', maloIdSent: false, previousSupplier: '', previousCustomerNumber: ''
+  };
+  return { ...payload, ...flat, energyServices: services, ...parts };
+}
+
+function buildBasePayload() {
   const meterNumberSent = document.getElementById('check-zaehler').checked;
   const maloIdSent = document.getElementById('check-malo').checked;
   const scenario = currentScenario();
