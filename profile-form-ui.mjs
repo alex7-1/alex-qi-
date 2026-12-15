@@ -38,11 +38,19 @@ async function start() {
   frame.append(heading); root.replaceChildren(frame);
   const statusBox = el('div', '', 'profile-status'); statusBox.setAttribute('role', 'status');
   const actions = el('div', '', 'profile-actions');
-  let busy = false, frozen = false, departed = false;
+  let busy = false, frozen = false, departed = false, submittedHere = false;
   const submitButton = button('提交资料', submit, 'submit-btn');
   const retryButton = button('继续提交', () => work(() => session.retry()));
   const checkButton = button('查看结果', () => work(() => session.recover()));
-  actions.append(retryButton, checkButton);
+  // The same link is the customer's for good; after every earlier item is confirmed received, they may start
+  // another form. The page reopens fresh (and shows what was just saved, masked). Nothing is sent by this button.
+  const againButton = button('再办一份', () => work(async () => {
+    const view = await session.startNew();
+    departed = true; location.reload();
+    return view;
+  }));
+  againButton.hidden = true;
+  actions.append(retryButton, checkButton, againButton);
   function renderReceipt(view) {
     frozen = view.hasSubmission;
     if (formFields) formFields.disabled = frozen;
@@ -58,6 +66,8 @@ async function start() {
     }
     retryButton.hidden = !view.canRetry;
     checkButton.hidden = !view.hasSubmission;
+    // Not on the page that just sent it: only when the customer comes back to the link later.
+    againButton.hidden = submittedHere || !(view.complete && session.canStartNew());
   }
   let formFields;
   frame.append(statusBox, actions);
@@ -185,7 +195,7 @@ async function start() {
   editors.set('consent', { input: consent, error: consentError, wrap: consentPanel, clear() { consent.checked = false; } });
   consentPanel.append(privacy, consentLabel, consentError); formFields.append(consentPanel);
   form.append(submitButton); frame.insertBefore(form, statusBox);
-  actions.hidden = false; retryButton.hidden = true; checkButton.hidden = true;
+  actions.hidden = false; retryButton.hidden = true; checkButton.hidden = true; againButton.hidden = true;
   root.setAttribute('aria-busy', 'false'); updateSelection();
   const onLeave = () => {
     departed = true; session.forgetValues();
@@ -225,11 +235,12 @@ async function start() {
       }
       const first = editors.get(Object.keys(errors)[0]); (first?.input || choices.get('strom')).focus(); return;
     }
+    submittedHere = true;
     await work(() => session.submit(plan));
   }
   async function work(action) {
     if (busy || departed) return;
-    busy = true; submitButton.disabled = retryButton.disabled = checkButton.disabled = true;
+    busy = true; submitButton.disabled = retryButton.disabled = checkButton.disabled = againButton.disabled = true;
     if (formFields) formFields.disabled = true;
     try {
       const view = await action(); if (!departed) renderReceipt(view);
@@ -241,7 +252,7 @@ async function start() {
       }
     } finally {
       busy = false;
-      submitButton.disabled = departed; retryButton.disabled = checkButton.disabled = false;
+      submitButton.disabled = departed; retryButton.disabled = checkButton.disabled = againButton.disabled = false;
       if (formFields) formFields.disabled = frozen || departed;
       if (frozen && formFields) for (const item of editors.values()) item.clear();
     }

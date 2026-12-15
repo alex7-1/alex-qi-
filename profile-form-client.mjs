@@ -137,6 +137,11 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
       canRetry: !!memory && memory.batchId === receipt?.batchId && receipt.items.some(i => i.status === 'pending') &&
         receipt.items.every(i => ['accepted', 'pending'].includes(i.status)) };
   }
+  // Only a receipt the server confirmed during this page session may be set aside for a new form.
+  // Anything pending, unknown or under review stays, so the earlier form can never be sent twice.
+  function confirmedAll(receipt) {
+    return !!receipt && receipt.items.every(i => i.status === 'accepted' && confirmed.has(i.requestId));
+  }
   async function exclusive(work) {
     if (busy) fail('busy');
     busy = true;
@@ -256,6 +261,22 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
         if (receipt.items.every(i => i.status === 'accepted') ||
             receipt.items.some(i => !['accepted', 'pending'].includes(i.status))) memory = null;
         return view(receipt);
+      });
+    },
+    canStartNew() {
+      try { return confirmedAll(read()); } catch { return false; }
+    },
+    // 「再办一份」: the customer explicitly starts another form on the same sent link (the link stays the
+    // customer's for good). Allowed only after the server confirmed every earlier item in this session;
+    // the next submit() then draws new random IDs. Nothing is sent here.
+    async startNew() {
+      return exclusive(async () => {
+        const receipt = read();
+        if (!confirmedAll(receipt)) fail('needs_review');
+        try { storage.removeItem(key); } catch { fail('storage'); }
+        if (storage.getItem(key) !== null) fail('storage');
+        memory = null; confirmed.clear();
+        return view(null);
       });
     },
     forgetValues() { memory = null; },
