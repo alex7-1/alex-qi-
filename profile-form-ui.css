@@ -20,3 +20,7 @@
 #profileForm .profile-actions:not(:has(button:not([hidden]))) { display: none; }
 #profileForm .profile-actions button { flex: 1; }
 #profileForm input:disabled, #profileForm select:disabled, #profileForm button:disabled { opacity: .7; }
+/* Narrow two-column cells (姓/名, 街道号, 邮政编码): 「已保存」 must stay readable next to 「修改」; on very small phones the button wraps. */
+#profileForm .grid-2 .profile-kept { flex-wrap: wrap; gap: 4px; padding: 6px 4px 6px 10px; }
+#profileForm .grid-2 .profile-kept span { flex: 1 0 auto; font-size: 14px; }
+#profileForm .grid-2 .profile-kept .profile-small { padding: 4px 8px; }
