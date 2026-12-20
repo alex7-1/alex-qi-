@@ -78,8 +78,14 @@ async function start() {
     return;
   }
   const context = await session.context();
-  const business = context.requiresBusiness || params.get('business') === '1';
+  // A company card sent to this chat only makes the company form the default: a private person
+  // must always be able to switch back (#119), and the switch is explicit in both directions.
+  const business = params.get('business') === '1' || (context.requiresBusiness && params.get('business') !== '0');
   const services = business ? ['strom', 'gas'] : SERVICES;
+  const switchTo = value => () => {
+    const url = new URL(location.href); url.searchParams.set('business', value); location.replace(url);
+  };
+  heading.append(business ? button('个人办理', switchTo('0')) : button('公司办理', switchTo('1')));
   let companyName;
   if (business) {
     const gate = panel('公司资料'), form = el('form'), label = el('label', '公司全名', 'form-label');
@@ -103,10 +109,6 @@ async function start() {
       return;
     }
     heading.append(el('p', companyName));
-  } else {
-    heading.append(button('公司办理', () => {
-      const url = new URL(location.href); url.searchParams.set('business', '1'); location.replace(url);
-    }));
   }
   const previews = Object.fromEntries(await Promise.all(services.map(async service => [service, await session.preview(service)])));
   if (departed) return;
