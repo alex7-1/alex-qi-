@@ -1248,8 +1248,31 @@ select.form-input option {
 </main>
 
 <main class="page" id="profileForm" aria-busy="true">
-  <div class="content"><section class="panel"><h1>合同资料</h1><p role="status" id="profileLoading">正在读取</p></section></div>
-  <noscript><p>请开启脚本</p></noscript>
+  <!-- #121: the dedicated (?k=) form shows the same 小Q look as the anonymous form above. -->
+  <header class="topbar">
+    <span class="topbar-brand">小Q德国万事通</span>
+    <button class="theme-btn" id="profileThemeBtn" type="button" aria-label="切换深色和浅色">
+      <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></svg>
+      <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    </button>
+  </header>
+
+  <section class="hero">
+    <div class="hero-buddy" aria-hidden="true"><img src="xiaoq-3d.png" alt="" draggable="false"></div>
+    <div class="hero-copy">
+      <h1>填写合同信息</h1>
+      <p>填好点最下面的按钮，资料直接发给 Alex 出合同，不用截图，也不用复制。</p>
+    </div>
+    <div class="hero-paper" aria-hidden="true">
+      <i></i><i></i><i></i><i class="short"></i>
+      <span class="hero-stamp"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+    </div>
+  </section>
+
+  <div id="profileBody">
+    <div class="content"><div class="profile-status" role="status" id="profileLoading">正在读取资料…</div></div>
+    <noscript><div class="content"><p class="profile-status">请开启脚本</p></div></noscript>
+  </div>
 </main>
 <link rel="stylesheet" href="profile-form-ui.css">
 <script type="module" src="profile-form-ui.mjs"></script>
@@ -1287,9 +1310,10 @@ const businessProductLabels = {
   }
 
   applyTheme(root.dataset.theme === 'light' ? 'light' : 'dark');
-  document.getElementById('themeBtn').addEventListener('click', () => {
+  // #121: the dedicated form has its own copy of the button.
+  document.querySelectorAll('.theme-btn').forEach(button => button.addEventListener('click', () => {
     applyTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
-  });
+  }));
 })();
 
 function isBusiness() {

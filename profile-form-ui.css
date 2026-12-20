@@ -1,20 +1,22 @@
+/* #121: the dedicated form reuses the anonymous form's look; only what that form does not have is styled here. */
 #profileForm [hidden] { display: none !important; }
 #profileForm fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-#profileForm .profile-title { margin: 6px 0 0; font-size: 28px; }
-#profileForm .profile-badge { color: var(--green-ink); font-size: 13px; }
-#profileForm .profile-options { display: flex; flex-wrap: wrap; gap: 10px; }
-#profileForm .profile-choice { flex: 1; display: flex; gap: 8px; align-items: center; justify-content: center; padding: 14px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); cursor: pointer; }
-#profileForm .profile-choice:has(:checked) { border-color: var(--blue); background: var(--blue-soft); }
-#profileForm .profile-choice input { accent-color: var(--blue); }
-#profileForm .profile-kept { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 12px; border-radius: 12px; background: var(--fill); color: var(--green-ink); }
+#profileForm .profile-kept { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 48px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--fill); color: var(--green-ink); }
+#profileForm .profile-kept span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#profileForm .profile-kept .profile-small { flex: 0 0 auto; min-height: 36px; padding: 4px 10px; }
 #profileForm .profile-small { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; color: var(--ink); background: var(--surface); cursor: pointer; }
+#profileForm .field > .profile-small { margin-top: 8px; }
 #profileForm .profile-field-error { margin-top: 5px; color: var(--red); font-size: 12px; }
-#profileForm .profile-privacy { margin-top: 16px; color: var(--ink2); font-size: 13px; line-height: 1.7; }
-#profileForm .profile-privacy summary { cursor: pointer; color: var(--ink); }
+#profileForm .profile-field-error:empty { display: none; }
+#profileForm .profile-block-services { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px dashed var(--line); }
+#profileForm .profile-consent { margin-top: 18px; padding: 0 6px; }
+#profileForm .profile-gate .submit-btn { margin-top: 16px; }
 #profileForm .profile-status { padding: 14px 16px; margin-top: 16px; border-radius: 14px; background: var(--gold-soft); color: var(--gold-ink); line-height: 1.8; }
 #profileForm .profile-status:empty { display: none; }
 #profileForm .profile-status ul { margin: 0; padding-left: 20px; }
+#profileForm .profile-status p { margin: 0; }
+#profileForm .profile-status .submit-btn { margin-top: 12px; }
 #profileForm .profile-actions { display: flex; gap: 10px; margin-top: 14px; }
+#profileForm .profile-actions:not(:has(button:not([hidden]))) { display: none; }
 #profileForm .profile-actions button { flex: 1; }
-#profileForm input:disabled, #profileForm select:disabled { opacity: .7; }
-#profileForm .submit-btn { margin-top: 20px; }
+#profileForm input:disabled, #profileForm select:disabled, #profileForm button:disabled { opacity: .7; }
