@@ -276,3 +276,45 @@ test('cached acceptance survives a temporary status outage without sending anyth
   const c = await h.session(); await c.submit([plan()]); assert.equal((await c.recover()).complete, true);
   assert.deepEqual(h.calls.map(i => i.endpoint), ['submit', 'status']);
 });
+
+// #120: one tap on the form sends context + three previews (each with a CORS preflight). A busy server
+// (429 from the rate limit) or a dropped phone connection used to end on a dead 「请联系小Q」.
+const fast = { readRetryMs: [0, 0] };
+test('reads retry a busy server or dropped connection, then succeed without touching storage', async () => {
+  const h = setup((call, n) => n === 1 ? new Response('', { status: 429 }) : n === 2 ? new Response('<html>', { status: 503 })
+    : new Response(JSON.stringify({ ok: true, services: ['gas'], requiresBusiness: false })), fast);
+  assert.deepEqual(await (await h.session()).context(), { services: ['gas'], requiresBusiness: false });
+  assert.equal(h.calls.length, 3); assert.equal(h.store.values.size, 0);
+  const g = setup((call, n) => { if (n === 1) throw new TypeError('network'); return new Response(JSON.stringify(preview('gas'))); }, fast);
+  assert.equal((await (await g.session()).preview('gas')).phone.display, '****1234');
+  assert.equal(g.calls.length, 2); assert.equal(g.store.values.size, 0);
+});
+test('reads give up after the retries with offline, so the page can offer 再试一次', async () => {
+  const h = setup(() => new Response('', { status: 429 }), fast);
+  await rejects((await h.session()).preview('strom'), 'offline'); assert.equal(h.calls.length, 3);
+  const c = setup(() => { throw new TypeError('network'); }, fast);
+  await rejects((await c.session()).context(), 'offline'); assert.equal(c.calls.length, 3);
+});
+test('a timed-out read is retried; a late answer to the first try is ignored', async () => {
+  let late; const h = setup((call, n) => n === 1 ? new Promise(r => { late = r; }) : new Response(JSON.stringify(preview())),
+    { ...fast, timeoutMs: 5 });
+  assert.equal((await (await h.session()).preview('strom')).iban.display, '****1234');
+  assert.equal(h.calls.length, 2); assert.equal(h.calls[0].init.signal.aborted, true); late(new Response('{}'));
+});
+test('refused, expired or malformed reads are not retried and still say unavailable', async () => {
+  for (const respond of [() => new Response('', { status: 403 }), () => new Response('', { status: 410 }),
+    () => new Response(JSON.stringify({ ok: true, services: 'gas', requiresBusiness: false }))]) {
+    const h = setup(respond, fast);
+    await rejects((await h.session()).context(), 'unavailable'); assert.equal(h.calls.length, 1);
+  }
+  const data = preview(); data.fields.phone.display = 'full-raw-value';
+  const p = setup(() => new Response(JSON.stringify(data)), fast);
+  await rejects((await p.session()).preview('strom'), 'unavailable'); assert.equal(p.calls.length, 1);
+});
+test('submit is never retried by the read retry', async () => {
+  const h = setup(() => new Response('', { status: 429 }), fast); const c = await h.session();
+  assert.equal((await c.submit([plan()])).items[0].status, 'pending'); assert.equal(h.calls.length, 1);
+});
+test('retry settings are bounded', async () => {
+  for (const readRetryMs of [[1, 2, 3, 4], [-1], [20000], 'x', [NaN]]) await rejects(setup(undefined, { readRetryMs }).session(), 'unsupported');
+});

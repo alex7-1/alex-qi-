@@ -100,12 +100,14 @@ function parseReceipt(raw) {
  */
 export async function createProfileSession({ formRef, fetchImpl = globalThis.fetch,
   storage = globalThis.localStorage, locks = globalThis.navigator?.locks,
-  cryptoImpl = globalThis.crypto, timeoutMs = 12000, company } = {}) {
+  cryptoImpl = globalThis.crypto, timeoutMs = 12000, company, readRetryMs = [2500, 6000] } = {}) {
   const business = company !== undefined;
   const companyName = business ? normalizeCompany(company) : undefined;
   if (typeof formRef !== 'string' || !/^[A-Za-z0-9_-]{10,40}$/.test(formRef)) fail('invalid');
   if (!storage || !locks?.request || !cryptoImpl?.subtle || !cryptoImpl?.randomUUID ||
-      typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000) fail('unsupported');
+      typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000 ||
+      !Array.isArray(readRetryMs) || readRetryMs.length > 3 ||
+      readRetryMs.some(ms => !Number.isFinite(ms) || ms < 0 || ms > 10000)) fail('unsupported');
   // The form reference has high entropy. Its hash scopes metadata without storing
   // the bearer reference itself. No field values or field hashes are persisted.
   const digest = await cryptoImpl.subtle.digest('SHA-256', new TextEncoder().encode(formRef));
@@ -170,7 +172,7 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
           // Never return upstream error text, including HTML or reflected values.
           if (response.status === 410) return { status: 'expired' };
           if ([400, 403, 413].includes(response.status)) return { status: 'invalid' };
-          if (response.status !== 200 && response.status !== 409) return { status: 'pending' };
+          if (response.status !== 200 && response.status !== 409) return { status: 'pending', transient: response.status === 429 || response.status >= 500 };
           const raw = await response.text();
           if (raw.length > 8192) fail('unavailable');
           const data = JSON.parse(raw);
@@ -185,10 +187,23 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
           if (data?.ok !== true || !['accepted', ...(endpoint === 'status' ? ['pending', 'unknown'] : [])].includes(data.status)) fail('unavailable');
           return { status: data.status };
         })(),
-        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new ProfileClientError('unavailable')); }, timeoutMs); }),
+        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new ProfileClientError('timeout')); }, timeoutMs); }),
       ]);
-    } catch { return { status: 'pending' }; }
+    } catch (error) {
+      // A dropped connection or a timeout may pass; a response that failed our own checks will not.
+      return { status: 'pending', transient: !(error instanceof ProfileClientError) || error.code === 'timeout' };
+    }
     finally { clearTimeout(timer); }
+  }
+  // Reading changes nothing, so a busy server (429) or a dropped phone connection gets a couple more
+  // tries before the page gives up (#120). submit()/status keep their own pending and recover rules.
+  async function fetchView(endpoint, body) {
+    const started = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      const result = await post(endpoint, body);
+      if (!result.transient || attempt >= readRetryMs.length || Date.now() - started > 15000) return result;
+      await new Promise(resolve => setTimeout(resolve, readRetryMs[attempt]));
+    }
   }
   async function send(receipt) {
     for (const item of receipt.items) {
@@ -212,14 +227,15 @@ export async function createProfileSession({ formRef, fetchImpl = globalThis.fet
   read();
   return Object.freeze({
     async context() {
-      const result = await post('context', { formRef });
-      if (!result.context) fail('unavailable');
+      const result = await fetchView('context', { formRef });
+      // 'offline': still no answer after the retries, so the page can offer 「再试一次」.
+      if (!result.context) fail(result.transient ? 'offline' : 'unavailable');
       return result.context;
     },
     async preview(service) {
       checkService(service, business);
-      const result = await post('preview', { formRef, service });
-      if (!result.fields) fail('unavailable');
+      const result = await fetchView('preview', { formRef, service });
+      if (!result.fields) fail(result.transient ? 'offline' : 'unavailable');
       return result.fields;
     },
     snapshot() { return view(read()); },

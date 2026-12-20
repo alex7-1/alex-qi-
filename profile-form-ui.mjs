@@ -3,7 +3,8 @@ import { SERVICES, LABELS, COMMON, ENERGY, COMPANY, LABEL, MAX, buildPlan } from
 
 // No HTML from the server, raw profile values, field storage or legacy fallback.
 const root = document.getElementById('profileForm');
-if (document.documentElement.dataset.profile === '1') start().catch(() => stop('请联系小Q'));
+// A busy server or a weak connection is not the customer's fault: offer one tap to try again (#120).
+if (document.documentElement.dataset.profile === '1') start().catch(error => error?.code === 'offline' ? offline() : stop('请联系小Q'));
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -13,6 +14,12 @@ function el(tag, text, className) {
 }
 function stop(text) {
   root.replaceChildren(el('div', text, 'content profile-status'));
+  root.setAttribute('aria-busy', 'false');
+}
+function offline() {
+  const box = el('div', '', 'content profile-status');
+  box.append(el('p', '网络不稳，没读到资料'), button('再试一次', () => location.reload(), 'submit-btn'));
+  root.replaceChildren(box);
   root.setAttribute('aria-busy', 'false');
 }
 function panel(title) {
